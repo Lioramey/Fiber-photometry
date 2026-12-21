@@ -1,0 +1,7 @@
+fastapi>=0.115,<1
+python-multipart>=0.0.20
+uvicorn>=0.30,<1
+numpy>=1.26,<3
+scipy>=1.13,<2
+matplotlib>=3.8,<4
+threadpoolctl>=3

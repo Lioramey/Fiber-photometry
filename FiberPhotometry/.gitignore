@@ -1,0 +1,6 @@
+.venv/
+__pycache__/
+*.pyc
+*.ppd
+*.mat
+.DS_Store

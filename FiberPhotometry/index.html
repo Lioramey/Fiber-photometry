@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fiber photometry · Session analysis</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;padding:36px 5%;max-width:1240px;background:#f2f6f6;color:#143044;font:15px/1.5 system-ui}
+header,.row{display:flex;gap:15px;align-items:center}header{justify-content:space-between}
+b,summary{color:#086e67}h1{font-size:clamp(28px,4vw,43px);letter-spacing:-.045em;margin:8px 0}
+h2{font-size:19px;margin:0 0 16px}p,small{color:#536977}small{font-size:13px}
+section{background:white;border:1px solid #dae4e7;border-radius:18px;padding:24px;margin:18px 0}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:18px}.grid section{margin:0}
+label{display:block;flex:1;font-weight:550;margin-bottom:13px}
+input,select,button,a{border-radius:9px;font:inherit;padding:11px}
+input,select{display:block;width:100%;border:1px solid #cbd8dd;background:white;color:#163445;margin-top:5px;font-weight:400}
+#drop{text-align:center;padding:24px;background:#f1faf8;border:1.5px dashed #60a59a;border-radius:12px;cursor:pointer}
+#drop:hover,#drop.over{background:#ddf4ef}
+button,a{background:#086e67;color:white;border:none;cursor:pointer;text-decoration:none;padding:13px 25px;font-weight:600}
+button:disabled{opacity:.6}summary{cursor:pointer}details{margin-top:12px}
+#names,#status,.report{white-space:pre-line;overflow-wrap:anywhere}img{width:100%;margin-top:18px}
+[hidden]{display:none}#status{font-weight:600}fieldset{border:0;padding:0;margin:0;min-width:0}
+@media(max-width:720px){.grid{grid-template-columns:1fr}.row{flex-wrap:wrap}section{padding:16px}header small{display:none}}
+</style>
+<header><b>∿ &nbsp; Signal analysis</b><small>● &nbsp; Local processing</small></header>
+<h1>Fiber photometry</h1>
+<small>Align fluorescence signals to event onset and compare recordings from one session.</small>
+<form id="form">
+<fieldset id="controls">
+<section>
+<h2>01 &nbsp; Recordings</h2>
+<label id="drop">Drop files here or <b>browse files</b>
+<input type="file" id="picker" multiple accept=".ppd,.mat" hidden>
+<br><small>One or more .ppd recordings and an optional matching .mat file</small></label>
+<div id="names"></div>
+<div class="row">
+<label>Signal name<input type="text" name="signal_name" maxlength="40" placeholder="e.g. Dopamine (GRAB-DA)"></label>
+<label>Event name<input type="text" name="event_name" maxlength="40" placeholder="e.g. Odor"></label>
+</div>
+<p>Optional labels for all figures in this session. Enter the event marked by your recording. Naming it does not change the alignment.</p>
+<label>Signal channel<select name="channel"><option value="1">Analog 1</option><option value="2">Analog 2</option></select></label>
+<label>Reference subtraction<select name="reference"><option value="off">Off</option><option value="linear">On · subtract fitted reference</option></select></label>
+<small>Enable only if the other analog channel is a reference for every recording. The app fits it to the signal after bleaching correction and subtracts the fit before normalization. Shared biological changes may also be removed.</small><br>
+<small>Supports two-channel, one-color time-division PPD files with event markers on digital 1.</small>
+<details id="timing"><summary>Digital 1 timing without MATLAB</summary>
+<p>Set the gap from event offset to the next onset. These fields are ignored with a MAT file.</p>
+<div class="row"><label>Event duration (s)<input type="number" name="event" value="2" min=".1" step="any" required></label>
+<label>Min ITI (s)<input type="number" name="minimum" value="10" min="0" step="any" required></label>
+<label>Max ITI (s)<input type="number" name="maximum" value="13" min="0" step="any" required></label></div>
+</details></section>
+<div class="grid">
+<section><h2>02 &nbsp; Baseline</h2>
+<label>Normalization<select name="method"><option value="trial">Z-score per trial</option><option value="shared">Z-score using first event baseline</option><option value="volts">Subtract each trial’s baseline (V)</option></select></label>
+<div class="row"><label>Start (s)<input type="number" name="start" value="-2" min="-60" max="0" step="any" required></label>
+<label>End (s)<input type="number" name="stop" value="0" min="-60" max="0" step="any" required></label></div>
+<small>Zero marks event onset. The baseline excludes the end point. The plot begins at the baseline start.</small></section>
+<section><h2>03 &nbsp; Figures</h2>
+<label>Graph type<select id="graph"><option value="mean,heat">Mean fluorescence response ± SEM and heatmap</option><option value="mean">Mean fluorescence response ± SEM</option><option value="heat">Trial heatmap</option><option value="session">Whole-session trace</option><option value="fit">Raw signals and bleaching fits</option><option value="mean,heat,session,fit">All figures</option></select></label>
+<div class="row"><label>After onset (s)<input type="number" name="after" placeholder="Auto" min=".1" max="120" step="any"></label>
+<label>Smoothing<select name="smoothing"><option value=".1">100 ms</option><option value="0">Off</option><option value=".05">50 ms</option><option value=".25">250 ms</option><option value=".5">500 ms</option></select></label></div>
+<small>Leave the time blank to use the longest window covered by every trial in all uploaded recordings. Enter seconds to override. Each epoch stops at the next cue. Smoothing applies to aligned plots and their mean CSV.</small></section>
+</div>
+<p>5-sample median filter · double-exponential bleaching correction</p>
+<button>Run analysis &nbsp; →</button>
+</fieldset>
+</form>
+<p id="status" role="status"></p>
+<section id="results" hidden><h2>Session results</h2><a id="download" download="photometry_results.zip">Download figures and data ↓</a>
+<div id="reports"></div>
+<small>Heatmap colors saturate at the 99th percentile of absolute values per recording. White gaps on the right can indicate truncated trials. Check sample counts in the average CSV.</small>
+<div id="plots"></div></section>
+<script>
+const get = id => document.getElementById(id)
+const form = get('form'), drop = get('drop')
+let files = []
+function clearResults(){
+  get('results').hidden = true
+  get('status').textContent = ''
+  URL.revokeObjectURL(get('download').href)
+}
+function choose(list){
+  if(get('controls').disabled) return
+  clearResults()
+  files = Array.from(list)
+  const names = get('names')
+  names.replaceChildren()
+  let number = 0
+  for(const file of files){
+    if(!/\.ppd$/i.test(file.name)){
+      const note = document.createElement('p')
+      note.textContent = file.name
+      names.append(note)
+      continue
+    }
+    const label = document.createElement('label')
+    label.textContent = 'Brain region for ' + file.name
+    const input = document.createElement('input')
+    input.type = 'text'
+    input.maxLength = 40
+    input.placeholder = 'Recording ' + (++number)
+    input.dataset.recording = file.name
+    label.append(input)
+    names.append(label)
+  }
+  get('timing').hidden = files.some(f=>/\.mat$/i.test(f.name))
+  get('timing').open = !get('timing').hidden
+}
+form.oninput = clearResults
+get('picker').onchange = e=>choose(e.target.files)
+drop.ondragover = e=>{e.preventDefault();drop.classList.add('over')}
+drop.ondragleave = ()=>drop.classList.remove('over')
+drop.ondrop = e=>{e.preventDefault();drop.ondragleave();choose(e.dataTransfer.files)}
+form.onsubmit = async e=>{
+  e.preventDefault()
+  clearResults()
+  const status = get('status')
+  if(!files.length){status.textContent='Select your recording files first.';return}
+  const options = {graphs:get('graph').value.split(',')}
+  for(const [key,value] of new FormData(form)) options[key]=['method','reference','signal_name','event_name'].includes(key)?value.trim():(value===''?null:Number(value))
+  options.regions = Object.fromEntries(
+    Array.from(get('names').querySelectorAll('input'), input=>[input.dataset.recording, input.value.trim()])
+  )
+  const body = new FormData()
+  files.forEach(file=>body.append('files',file))
+  body.append('options',JSON.stringify(options))
+  get('controls').disabled=true
+  status.textContent='Matching events, fitting signals and drawing figures…'
+  try{
+    const response=await fetch('/run',{method:'POST',body})
+    const data=await response.json()
+    if(!response.ok) throw Error(data.detail)
+    const bytes=Uint8Array.from(atob(data.zip),c=>c.charCodeAt(0))
+    get('download').href=URL.createObjectURL(new Blob([bytes],{type:'application/zip'}))
+    get('reports').replaceChildren()
+    for(const text of data.reports){
+      const p=document.createElement('p')
+      p.className='report'
+      p.textContent=text
+      get('reports').append(p)
+    }
+    get('plots').replaceChildren()
+    for(const image of data.images){
+      const img=new Image()
+      img.alt='Photometry figure '+(get('plots').childElementCount+1)
+      img.src='data:image/png;base64,'+image
+      get('plots').append(img)
+    }
+    status.textContent=''
+    get('results').hidden=false
+    get('results').scrollIntoView({behavior:'smooth'})
+  }catch(error){status.textContent=error.message}
+  finally{get('controls').disabled=false}
+}
+</script>
+</html>
