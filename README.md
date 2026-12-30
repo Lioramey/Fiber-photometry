@@ -80,3 +80,6 @@ The ZIP contains PNG and SVG figures, unsmoothed normalized trial traces, the di
 
 ## How I did it
 I wrote an initial readme file, but then as I reiterated, I asked AI to also help me refine the readme file so that it would be more and more precise and increase the likelihood that it would give my exact website if I sent this new readme file to an AI. 
+
+## Edits for day 09
+I added an Align to dropdown so users can set time zero to cue onset or reward delivery. Reward alignment uses the first recorded reward in each trial from the matching MATLAB file and reports how many trials were skipped. I also added a Customize figures panel where users can add a title, pick a trace color for each recording, choose a heatmap palette, set axis limits, and toggle SEM shading. These settings apply to both the figure previews and the exported PNG and SVG files.
