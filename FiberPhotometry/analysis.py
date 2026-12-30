@@ -3,6 +3,8 @@ PPD format based on Thomas Akam's data_import.py (2018, GPL v3).
 """
 import json
 import warnings
+from dataclasses import dataclass
+
 import numpy as np
 from scipy.io import loadmat
 from scipy.ndimage import uniform_filter1d
@@ -58,7 +60,16 @@ def behavior(path):
         indices = np.flatnonzero(np.diff(button, prepend=0) > 0)
         lick = start + indices * float(ad['SampleInterval']) / 1000
         licks.extend(lick.tolist())
-        trials.append({'trial': int(tr['Trial']), 'onset': float(onset[0]), 'offset': float(offset[0]), 'end': float(end[0]), 'reward': r.tolist(), 'lick_count': len(lick), 'trial_error': int(tr['TrialError'])})
+        trials.append({
+            'trial': int(tr['Trial']),
+            'start': start,
+            'onset': float(onset[0]),
+            'offset': float(offset[0]),
+            'end': float(end[0]),
+            'reward': r.tolist(),
+            'lick_count': len(lick),
+            'trial_error': int(tr['TrialError']),
+        })
     on = np.array([x['onset'] for x in trials])
     if len(on) < 3 or np.any(np.diff(on) <= 0):
         raise ValueError('Invalid event sequence')
@@ -155,10 +166,10 @@ def digital_events(digital, fs, event, iti, expected):
 
 
 def cue_times(digital, fs, trials, event, minimum, maximum):
-    """Use matching behavior when available, otherwise validate digital 1."""
+    """Return cue times, duration, final trial end, sync note and clock rate."""
     if trials is None:
         on = digital_events(digital, fs, event, (minimum, maximum), None)
-        return on, event, on[-1] + max(np.diff(on)), "Digital 1 only"
+        return on, event, on[-1] + max(np.diff(on)), "Digital 1 only", 1.0
 
     rises = np.flatnonzero(np.diff(digital, prepend=0) == 1) / fs
     if not len(rises):
@@ -167,36 +178,88 @@ def cue_times(digital, fs, trials, event, minimum, maximum):
     on, slope, _, _, residual = match_events(times, rises, fs)
     duration = slope * np.median([x["offset"] - x["onset"] for x in trials])
     last = on[-1] + slope * (trials[-1]["end"] - times[-1])
-    return on, duration, last, f"MAT matched · max timing error {1000*max(abs(residual)):.1f} ms"
+    return on, duration, last, f"MAT matched · max timing error {1000*max(abs(residual)):.1f} ms", slope
 
 
-def common_window(on, last, fs, size):
-    """Exclusive end time with data from every trial, including the last."""
-    cues = np.rint(on * fs).astype(int)
-    end = min(size, int(np.ceil(last * fs)))
-    lengths = np.diff(np.r_[cues, end])
+@dataclass(frozen=True)
+class TrialAlignment:
+    """Selected events and their original cue boundaries on the recording clock."""
+    event_times: np.ndarray
+    cue_onsets: np.ndarray
+    trial_indices: np.ndarray
+    previous_cue_samples: np.ndarray
+    stop_samples: np.ndarray
+    total_trials: int
+    cue_duration: float
+    sync: str
+
+    def event_samples(self, fs):
+        return np.rint(self.event_times * fs).astype(int)
+
+
+def align_trials(digital, fs, trials, event, minimum, maximum, align_to):
+    """Sync on cue TTLs, then choose one alignment event for each usable trial."""
+    if align_to == "reward" and trials is None:
+        raise ValueError("Reward delivery alignment requires the matching MATLAB (.mat) file.")
+
+    cues, duration, last, sync, slope = cue_times(digital, fs, trials, event, minimum, maximum)
+    cue_samples = np.rint(cues * fs).astype(int)
+    previous = np.r_[0, cue_samples[:-1]]
+    ends = np.r_[cue_samples[1:], min(len(digital), int(np.ceil(last * fs)))]
+    included = np.arange(len(cues))
+    events = cues
+
+    if align_to == "reward":
+        included = np.array([i for i, trial in enumerate(trials) if trial["reward"]], dtype=int)
+        if not included.size:
+            raise ValueError("No reward deliveries (MATLAB code 27) found. Choose Cue onset or check the .mat file.")
+        latencies = []
+        for i in included:
+            trial = trials[i]
+            rewards = np.array(trial["reward"])
+            first = rewards.min()
+            if not np.isfinite(rewards).all() or not trial["start"] <= first <= trial["end"]:
+                raise ValueError(f"MATLAB trial {trial['trial']} has an invalid reward time.")
+            latencies.append(first - trial["onset"])
+        # Apply the fitted clock rate to the latency from each observed cue TTL.
+        events = cues[included] + slope * np.array(latencies)
+        if np.any(np.diff(events) <= 0):
+            raise ValueError("Reward times are out of order. Check the MATLAB trials.")
+
+    return TrialAlignment(
+        event_times=events,
+        cue_onsets=cues[included],
+        trial_indices=included,
+        previous_cue_samples=previous[included],
+        stop_samples=ends[included],
+        total_trials=len(cues),
+        cue_duration=duration,
+        sync=sync,
+    )
+
+
+def common_window(alignment, fs):
+    """Return the exclusive end time available for all included trials."""
+    lengths = alignment.stop_samples - alignment.event_samples(fs)
     if lengths.min() <= 0:
-        raise ValueError("Check the final trial and event timing.")
+        raise ValueError("An alignment event has no samples before the trial or recording ends.")
     return float(lengths.min() / fs)
 
 
-def epochs(signal, fs, on, last, start, stop, after, method, smoothing):
-    """Extract full baselines and mask every sample at or beyond the next event."""
-    samples = np.arange(-round(-start * fs), round(after * fs))
+def epochs(signal, fs, alignment, start, stop, after, method, smoothing):
+    """Extract baselines and stop at the original trial boundaries."""
+    samples = np.arange(-round(-start * fs), max(1, round(after * fs)))
     time = samples / fs
     baseline = (time >= start) & (time < stop)
     if baseline.sum() < 2:
         raise ValueError("Choose a baseline containing at least two samples.")
-    cues = np.rint(on * fs).astype(int)
-    ends = np.r_[cues[1:], min(len(signal), int(np.ceil(last * fs)))]
-    if cues[0] + samples[0] < 0 or np.any(ends <= cues):
-        raise ValueError("Check recording boundaries or shorten the baseline.")
-    if np.any(np.diff(cues) < -samples[0]):
-        raise ValueError("The baseline reaches past the preceding onset. Shorten it.")
-    rows = np.full((len(on), len(time)), np.nan)
-    for i, cue in enumerate(cues):
-        indices = cue + samples
-        valid = indices < ends[i]
+    anchors = alignment.event_samples(fs)
+    if np.any(anchors + samples[0] < alignment.previous_cue_samples):
+        raise ValueError("The baseline extends before the recording or a preceding cue. Shorten the baseline.")
+    rows = np.full((len(anchors), len(time)), np.nan)
+    for i, (anchor, end) in enumerate(zip(anchors, alignment.stop_samples)):
+        indices = anchor + samples
+        valid = indices < end
         rows[i, valid] = signal[indices[valid]]
 
     means = rows[:, baseline].mean(axis=1)

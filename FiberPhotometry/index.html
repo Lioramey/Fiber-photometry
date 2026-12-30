@@ -10,33 +10,42 @@ b,summary{color:#086e67}h1{font-size:clamp(28px,4vw,43px);letter-spacing:-.045em
 h2{font-size:19px;margin:0 0 16px}p,small{color:#536977}small{font-size:13px}
 section{background:white;border:1px solid #dae4e7;border-radius:18px;padding:24px;margin:18px 0}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:18px}.grid section{margin:0}
-label{display:block;flex:1;font-weight:550;margin-bottom:13px}
+label{display:block;flex:1;min-width:0;font-weight:550;margin-bottom:13px}
 input,select,button,a{border-radius:9px;font:inherit;padding:11px}
 input,select{display:block;width:100%;border:1px solid #cbd8dd;background:white;color:#163445;margin-top:5px;font-weight:400}
 #drop{text-align:center;padding:24px;background:#f1faf8;border:1.5px dashed #60a59a;border-radius:12px;cursor:pointer}
 #drop:hover,#drop.over{background:#ddf4ef}
 button,a{background:#086e67;color:white;border:none;cursor:pointer;text-decoration:none;padding:13px 25px;font-weight:600}
 button:disabled{opacity:.6}summary{cursor:pointer}details{margin-top:12px}
+.style-panel details{margin:0}.style-panel summary{font-size:18px;font-weight:650}
+.style-panel p{margin:12px 0}
+.limits,.color-grid{display:grid;gap:12px;grid-template-columns:repeat(4,1fr)}
+.color-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr))}
+.color-field,.check-field{display:flex;align-items:center;gap:10px}
+.color-field{border:1px solid #dae4e7;border-radius:9px;padding:6px 10px}
+.color-field span{overflow-wrap:anywhere}
+.color-field input{width:48px;height:36px;padding:4px;margin:0;flex-shrink:0;cursor:pointer}
+.check-field input{width:18px;height:18px;margin:0;accent-color:#086e67}
+legend{font-weight:550;padding:0;margin-bottom:8px}
 #names,#status,.report{white-space:pre-line;overflow-wrap:anywhere}img{width:100%;margin-top:18px}
 [hidden]{display:none}#status{font-weight:600}fieldset{border:0;padding:0;margin:0;min-width:0}
-@media(max-width:720px){.grid{grid-template-columns:1fr}.row{flex-wrap:wrap}section{padding:16px}header small{display:none}}
+@media(max-width:720px){.grid{grid-template-columns:1fr}.limits{grid-template-columns:1fr 1fr}.row{flex-wrap:wrap}section{padding:16px}header small{display:none}}
 </style>
 <header><b>∿ &nbsp; Signal analysis</b><small>● &nbsp; Local processing</small></header>
 <h1>Fiber photometry</h1>
-<small>Align fluorescence signals to event onset and compare recordings from one session.</small>
+<small>Align fluorescence signals to a cue or reward and compare recordings from one session.</small>
 <form id="form">
 <fieldset id="controls">
 <section>
-<h2>01 &nbsp; Recordings</h2>
+<h2>Recordings</h2>
 <label id="drop">Drop files here or <b>browse files</b>
 <input type="file" id="picker" multiple accept=".ppd,.mat" hidden>
 <br><small>One or more .ppd recordings and an optional matching .mat file</small></label>
 <div id="names"></div>
 <div class="row">
 <label>Signal name<input type="text" name="signal_name" maxlength="40" placeholder="e.g. Dopamine (GRAB-DA)"></label>
-<label>Event name<input type="text" name="event_name" maxlength="40" placeholder="e.g. Odor"></label>
+<label>Cue name<input type="text" name="event_name" maxlength="40" placeholder="e.g. Odor or Light"></label>
 </div>
-<p>Optional labels for all figures in this session. Enter the event marked by your recording. Naming it does not change the alignment.</p>
 <label>Signal channel<select name="channel"><option value="1">Analog 1</option><option value="2">Analog 2</option></select></label>
 <label>Reference subtraction<select name="reference"><option value="off">Off</option><option value="linear">On · subtract fitted reference</option></select></label>
 <small>Enable only if the other analog channel is a reference for every recording. The app fits it to the signal after bleaching correction and subtracts the fit before normalization. Shared biological changes may also be removed.</small><br>
@@ -48,17 +57,52 @@ button:disabled{opacity:.6}summary{cursor:pointer}details{margin-top:12px}
 <label>Max ITI (s)<input type="number" name="maximum" value="13" min="0" step="any" required></label></div>
 </details></section>
 <div class="grid">
-<section><h2>02 &nbsp; Baseline</h2>
-<label>Normalization<select name="method"><option value="trial">Z-score per trial</option><option value="shared">Z-score using first event baseline</option><option value="volts">Subtract each trial’s baseline (V)</option></select></label>
+<section><h2>Alignment and baseline</h2>
+<label>Align to<select name="align_to" id="align-to" aria-describedby="alignment-help">
+<option value="cue">Cue onset</option>
+<option value="reward" id="reward-option" disabled>Reward delivery</option>
+</select></label>
+<p id="alignment-help"><small>To align to reward, upload the matching MATLAB (.mat) file. The first recorded reward in each trial defines time zero.</small></p>
+<label>Normalization<select name="method"><option value="trial">Z-score per trial</option><option value="shared">Z-score using first included trial’s baseline</option><option value="volts">Subtract each trial’s baseline (V)</option></select></label>
 <div class="row"><label>Start (s)<input type="number" name="start" value="-2" min="-60" max="0" step="any" required></label>
 <label>End (s)<input type="number" name="stop" value="0" min="-60" max="0" step="any" required></label></div>
-<small>Zero marks event onset. The baseline excludes the end point. The plot begins at the baseline start.</small></section>
-<section><h2>03 &nbsp; Figures</h2>
-<label>Graph type<select id="graph"><option value="mean,heat">Mean fluorescence response ± SEM and heatmap</option><option value="mean">Mean fluorescence response ± SEM</option><option value="heat">Trial heatmap</option><option value="session">Whole-session trace</option><option value="fit">Raw signals and bleaching fits</option><option value="mean,heat,session,fit">All figures</option></select></label>
-<div class="row"><label>After onset (s)<input type="number" name="after" placeholder="Auto" min=".1" max="120" step="any"></label>
+<small>Baseline times are relative to the selected event and exclude the end point.</small>
+<p id="reward-baseline" hidden><small>A baseline just before reward can include the cue response.</small></p></section>
+<section><h2>Figures</h2>
+<label>Graph type<select id="graph"><option value="mean,heat">Mean fluorescence response and heatmap</option><option value="mean">Mean fluorescence response</option><option value="heat">Trial heatmap</option><option value="session">Whole-session trace</option><option value="fit">Raw signals and bleaching fits</option><option value="mean,heat,session,fit">All figures</option></select></label>
+<div class="row"><label>After alignment (s)<input type="number" name="after" placeholder="Auto" min=".1" max="120" step="any"></label>
 <label>Smoothing<select name="smoothing"><option value=".1">100 ms</option><option value="0">Off</option><option value=".05">50 ms</option><option value=".25">250 ms</option><option value=".5">500 ms</option></select></label></div>
-<small>Leave the time blank to use the longest window covered by every trial in all uploaded recordings. Enter seconds to override. Each epoch stops at the next cue. Smoothing applies to aligned plots and their mean CSV.</small></section>
+<small>Auto uses the longest window covered by every included trial across the uploaded recordings. Each trial stops at the next cue or recording boundary. Smoothing applies to aligned plots and their mean CSV.</small></section>
 </div>
+<section class="style-panel">
+<details>
+<summary>Customize figures</summary>
+<p>These settings apply to the previews and downloaded figures. Leave limits blank for automatic scaling.</p>
+<label>Figure title<input type="text" id="figure-title" maxlength="80" placeholder="Optional title above the signal and region labels"></label>
+<fieldset id="trace-color-group" hidden>
+<legend>Trace color by recording</legend>
+<div class="color-grid" id="trace-colors"></div>
+</fieldset>
+<div class="row">
+<label>Heatmap palette<select id="heatmap-palette">
+<option value="RdBu_r">Blue and red</option>
+<option value="PuOr_r">Purple and orange</option>
+<option value="BrBG">Brown and teal</option>
+</select></label>
+<label class="check-field"><input type="checkbox" id="show-sem" checked> Show SEM shading on mean plots</label>
+</div>
+<fieldset>
+<legend>Axis limits</legend>
+<div class="limits">
+<label>X min (s)<input type="number" step="any" id="x-min" placeholder="Auto"></label>
+<label>X max (s)<input type="number" step="any" id="x-max" placeholder="Auto"></label>
+<label>Mean Y min<input type="number" step="any" id="y-min" placeholder="Auto"></label>
+<label>Mean Y max<input type="number" step="any" id="y-max" placeholder="Auto"></label>
+</div>
+<small>X limits apply to the aligned mean and heatmap. Y limits apply to the mean plot in the selected normalization units.</small>
+</fieldset>
+</details>
+</section>
 <p>5-sample median filter · double-exponential bleaching correction</p>
 <button>Run analysis &nbsp; →</button>
 </fieldset>
@@ -66,11 +110,13 @@ button:disabled{opacity:.6}summary{cursor:pointer}details{margin-top:12px}
 <p id="status" role="status"></p>
 <section id="results" hidden><h2>Session results</h2><a id="download" download="photometry_results.zip">Download figures and data ↓</a>
 <div id="reports"></div>
-<small>Heatmap colors saturate at the 99th percentile of absolute values per recording. White gaps on the right can indicate truncated trials. Check sample counts in the average CSV.</small>
+<small id="heatmap-note" hidden>Heatmap colors saturate at the 99th percentile of absolute values per recording. White gaps on the right can indicate truncated trials. Check sample counts in the average CSV.</small>
 <div id="plots"></div></section>
 <script>
 const get = id => document.getElementById(id)
 const form = get('form'), drop = get('drop')
+const textFields = new Set(['method', 'align_to', 'reference', 'signal_name', 'event_name'])
+const optionalNumber = value => value === '' ? null : Number(value)
 let files = []
 function clearResults(){
   get('results').hidden = true
@@ -83,6 +129,8 @@ function choose(list){
   files = Array.from(list)
   const names = get('names')
   names.replaceChildren()
+  const colors = get('trace-colors')
+  colors.replaceChildren()
   let number = 0
   for(const file of files){
     if(!/\.ppd$/i.test(file.name)){
@@ -100,11 +148,37 @@ function choose(list){
     input.dataset.recording = file.name
     label.append(input)
     names.append(label)
+
+    const colorLabel = document.createElement('label')
+    colorLabel.className = 'color-field'
+    colorLabel.title = file.name
+    const colorName = document.createElement('span')
+    const color = document.createElement('input')
+    color.type = 'color'
+    color.value = file.name.includes('NAc') ? '#b34b57' : '#3578a8'
+    color.dataset.recording = file.name
+    const updateColorLabel = () => {
+      colorName.textContent = input.value.trim() || input.placeholder
+      color.setAttribute('aria-label', 'Trace color for ' + colorName.textContent + ', ' + file.name)
+    }
+    input.addEventListener('input', updateColorLabel)
+    updateColorLabel()
+    colorLabel.append(colorName, color)
+    colors.append(colorLabel)
   }
-  get('timing').hidden = files.some(f=>/\.mat$/i.test(f.name))
-  get('timing').open = !get('timing').hidden
+  const hasMat = files.some(file=>/\.mat$/i.test(file.name))
+  get('trace-color-group').hidden = number === 0
+  get('timing').hidden = hasMat
+  get('timing').open = !hasMat
+  get('reward-option').disabled = !hasMat
+  if(!hasMat) get('align-to').value = 'cue'
+  updateAlignmentHelp()
+}
+function updateAlignmentHelp(){
+  get('reward-baseline').hidden = get('align-to').value !== 'reward'
 }
 form.oninput = clearResults
+get('align-to').onchange = updateAlignmentHelp
 get('picker').onchange = e=>choose(e.target.files)
 drop.ondragover = e=>{e.preventDefault();drop.classList.add('over')}
 drop.ondragleave = ()=>drop.classList.remove('over')
@@ -115,10 +189,22 @@ form.onsubmit = async e=>{
   const status = get('status')
   if(!files.length){status.textContent='Select your recording files first.';return}
   const options = {graphs:get('graph').value.split(',')}
-  for(const [key,value] of new FormData(form)) options[key]=['method','reference','signal_name','event_name'].includes(key)?value.trim():(value===''?null:Number(value))
+  for(const [key,value] of new FormData(form)){
+    options[key] = textFields.has(key) ? value.trim() : optionalNumber(value)
+  }
   options.regions = Object.fromEntries(
     Array.from(get('names').querySelectorAll('input'), input=>[input.dataset.recording, input.value.trim()])
   )
+  options.figure_style = {
+    title: get('figure-title').value.trim(),
+    trace_colors: Object.fromEntries(
+      Array.from(get('trace-colors').querySelectorAll('input'), input=>[input.dataset.recording, input.value])
+    ),
+    heatmap_palette: get('heatmap-palette').value,
+    show_sem: get('show-sem').checked,
+    x_limits: ['x-min', 'x-max'].map(id=>optionalNumber(get(id).value)),
+    y_limits: ['y-min', 'y-max'].map(id=>optionalNumber(get(id).value))
+  }
   const body = new FormData()
   files.forEach(file=>body.append('files',file))
   body.append('options',JSON.stringify(options))
@@ -145,6 +231,7 @@ form.onsubmit = async e=>{
       get('plots').append(img)
     }
     status.textContent=''
+    get('heatmap-note').hidden = !options.graphs.includes('heat')
     get('results').hidden=false
     get('results').scrollIntoView({behavior:'smooth'})
   }catch(error){status.textContent=error.message}
